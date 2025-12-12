@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI 灵感之书 (GitHub版)</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #111827; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .glass-effect { background: rgba(31, 41, 55, 0.9); backdrop-filter: blur(12px); }
+        .slide-up { animation: slideUp 0.3s ease-out; }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+</head>
+<body class="text-white font-sans antialiased h-screen flex justify-center bg-gray-900">
+
+    <div id="app" class="w-full max-w-md h-full flex flex-col bg-gray-900 shadow-2xl relative">
+        <!-- 顶部 -->
+        <div class="h-14 flex items-center justify-between px-4 border-b border-gray-800 glass-effect z-10">
+            <span class="font-bold text-lg bg-clip-text text-transparent bg-gradient-to-r from-purple-400 to-pink-500">🔮 灵感之书</span>
+            <div class="flex items-center gap-2 text-sm bg-gray-800 px-3 py-1 rounded-full border border-gray-700">
+                <span class="text-yellow-400 font-mono">{{ credits }}</span>
+                <span class="text-gray-400 text-xs">灵力</span>
+            </div>
+        </div>
+
+        <!-- 聊天区 -->
+        <div class="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar" ref="chatContainer">
+            <div v-if="messages.length === 0" class="mt-20 text-center text-gray-600">
+                <div class="text-4xl mb-2">🌌</div>
+                <p class="text-sm">向宇宙提问，寻找指引</p>
+                <p class="text-xs mt-2 text-gray-700">(GitHub Pages 纯静态版)</p>
+            </div>
+            
+            <div v-for="(msg, i) in messages" :key="i" class="flex flex-col gap-1">
+                <div :class="['max-w-[85%] px-4 py-3 text-sm rounded-2xl shadow-lg', 
+                    msg.role === 'user' ? 'self-end bg-purple-600 text-white rounded-br-sm' : 'self-start bg-gray-800 text-gray-200 border border-gray-700 rounded-bl-sm']">
+                    {{ msg.content }}
+                </div>
+            </div>
+        </div>
+
+        <!-- 输入区 -->
+        <div class="p-4 glass-effect border-t border-gray-800">
+            <div class="relative">
+                <input v-model="input" @keyup.enter="send" type="text" placeholder="输入你的困惑..." 
+                    class="w-full bg-gray-800 text-white rounded-full py-3 pl-5 pr-12 focus:outline-none focus:ring-1 focus:ring-purple-500 border border-gray-700">
+                <button @click="send" :disabled="loading" class="absolute right-2 top-1.5 w-9 h-9 bg-purple-600 rounded-full flex items-center justify-center transition hover:bg-purple-500">➤</button>
+            </div>
+        </div>
+
+        <!-- 💰 支付弹窗 -->
+        <div v-if="showPay" class="absolute inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm transition-all" @click.self="showPay = false">
+            <div class="bg-gray-800 w-full sm:w-80 sm:rounded-2xl rounded-t-3xl p-6 border-t sm:border border-gray-700 shadow-2xl slide-up h-[480px] flex flex-col">
+                <!-- 省略了一些复杂的支付步骤，直接展示二维码和确认按钮 -->
+                <div class="flex-1 flex flex-col items-center text-center justify-center">
+                    <h3 class="text-lg font-bold text-white mb-2">
+                        扫码支持开发者
+                    </h3>
+                    <!-- 图片区域 -->
+                    <div class="bg-white p-2 rounded-lg mb-4 shadow-inner w-48 h-48 flex items-center justify-center">
+                        <img v-if="currentQrImg" :src="currentQrImg" class="w-full h-full object-contain">
+                        <div v-else class="text-black text-xs">wechat.jpg<br>未上传</div>
+                    </div>
+                    
+                    <div class="flex gap-2 w-full">
+                         <button @click="showQrCode('wechat')" class="flex-1 bg-green-600 text-white py-2 rounded text-xs">看微信码</button>
+                         <button @click="showQrCode('alipay')" class="flex-1 bg-blue-600 text-white py-2 rounded text-xs">看支付宝码</button>
+                    </div>
+
+                    <button @click="confirmPay" :disabled="payLoading" class="mt-6 w-full bg-gradient-to-r from-purple-600 to-pink-500 text-white font-bold py-3 rounded-lg text-sm shadow-lg transition">
+                        {{ payLoading ? '正在连接宇宙...' : '✅ 我已支付 (模拟到账)' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                // 🔴 🔴 🔴 这里必须填入真实的 Key，否则无法运行！
+                // 注意：由于是前端代码，这个Key是公开的，任何人都能看见。
+                const DEEPSEEK_KEY = "sk-748df802a9ba4528a5b5fea7b7a7d53f"; 
+
+                const credits = ref(0);
+                const messages = ref([]);
+                const input = ref('');
+                const loading = ref(false);
+                const showPay = ref(false);
+                const currentQrImg = ref('wechat.jpg'); // 默认图片
+                const payLoading = ref(false);
+                const chatContainer = ref(null);
+
+                const scrollToBottom = async () => {
+                    await nextTick();
+                    if(chatContainer.value) chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
+                };
+
+                // 初始化：从浏览器本地缓存读取余额
+                const init = () => {
+                    const savedCredits = localStorage.getItem('ai_credits');
+                    if (savedCredits) {
+                        credits.value = parseInt(savedCredits);
+                    } else {
+                        credits.value = 5; // 新用户默认5次
+                        saveCredits();
+                    }
+                };
+
+                const saveCredits = () => {
+                    localStorage.setItem('ai_credits', credits.value);
+                }
+
+                const send = async () => {
+                    if (!input.value.trim() || loading.value) return;
+                    if (credits.value <= 0) { showPay.value = true; return; }
+                    
+                    const q = input.value;
+                    input.value = '';
+                    messages.value.push({role: 'user', content: q});
+                    loading.value = true;
+                    scrollToBottom();
+                    
+                    // 扣费
+                    credits.value--;
+                    saveCredits();
+
+                    try {
+                        // 🟢 直接在前端调用 DeepSeek API
+                        const res = await fetch("https://api.deepseek.com/chat/completions", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": `Bearer ${DEEPSEEK_KEY}`,
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                model: "deepseek-chat",
+                                messages: [
+                                    {"role": "system", "content": "你是一本答案之书。用简短、神秘、哲理的语言回答用户。30字以内。"},
+                                    {"role": "user", "content": q}
+                                ],
+                                stream: false
+                            })
+                        });
+
+                        const data = await res.json();
+                        if (res.ok) {
+                            messages.value.push({role: 'ai', content: data.choices[0].message.content});
+                        } else {
+                            messages.value.push({role: 'ai', content: "⚠️ API Key 错误或余额不足"});
+                            // 如果调用失败，把次数退回去
+                            credits.value++; 
+                            saveCredits();
+                        }
+                    } catch (e) {
+                        messages.value.push({role: 'ai', content: "⚠️ 网络错误，请检查网络连接"});
+                        credits.value++;
+                        saveCredits();
+                    } finally {
+                        loading.value = false;
+                        scrollToBottom();
+                    }
+                };
+
+                const showQrCode = (type) => {
+                    currentQrImg.value = type + '.jpg';
+                };
+
+                const confirmPay = () => {
+                    payLoading.value = true;
+                    setTimeout(() => {
+                        credits.value += 10; // 模拟充值10次
+                        saveCredits();
+                        alert("感谢支持！灵力已到账 (本地模拟)");
+                        showPay.value = false;
+                        payLoading.value = false;
+                    }, 800);
+                };
+
+                onMounted(init);
+
+                return { 
+                    credits, messages, input, loading, chatContainer, 
+                    showPay, currentQrImg, payLoading,
+                    showQrCode, confirmPay, send 
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
